@@ -9,7 +9,7 @@
 body { margin: 0; }
 [hidden] { display: none !important; }
 main { max-width: 1280px; margin: auto; padding: 0 32px 40px; }
-.app-header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 24px; padding: 15px 0; border-bottom: 1px solid #dfe6ef; }
+.app-header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 24px; padding: 15px 0; }
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand strong { font-size: 17px; }
 .brand small { margin-top: 3px; }
@@ -115,7 +115,7 @@ a { color: #16877f; }
 li { margin: 12px 0; overflow-wrap: anywhere; }
 @media (prefers-color-scheme: dark) {
   :root { background: #101721; color: #e2e8f0; }
-  .app-header, .workflow-nav, .selection, td, th, details.card[open] > summary { border-color: #344356; }
+  .workflow-nav, .selection, td, th, details.card[open] > summary { border-color: #344356; }
   #api-console { --history-divider: #344356; }
   small, p, .api-reference-separator { color: #a9b8cb; }
   .badge { background: #223044; border-color: #3a4b60; color: #c1cede; }

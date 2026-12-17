@@ -7,6 +7,8 @@ import subprocess
 import os
 import socket
 
+REQUEST_TIMEOUT = 30
+
 def create_empty_dir(dir):
     ''' Checks if directory exists.
         Is directory doesn't exists, it will be created.
@@ -35,6 +37,12 @@ class NaPortalBackend:
         self.headers={'Content-type': 'application/json'}
         self.debug=debug
 
+    @staticmethod
+    def _request(method, url, **kwargs):
+        response = requests.request(method, url, timeout=REQUEST_TIMEOUT, **kwargs)
+        response.raise_for_status()
+        return response
+
 
     def list_catalog_entities(self):
         ''' Prints out all entities with format "entity_id : entity_name" '''
@@ -47,7 +55,7 @@ class NaPortalBackend:
 
     def get_entities(self):
         ''' Gets portal entity json '''
-        entities_json = requests.get(self.endpoint+'/netwin/nacatalogs/entities-tree/6')
+        entities_json = self._request('GET', self.endpoint+'/netwin/nacatalogs/entities-tree/6')
 
         if self.debug:
             print("\nDEBUG: get_entities\n")
@@ -75,7 +83,8 @@ class NaPortalBackend:
     def get_entity_entries(self, catalog_name):
         ''' Gets portal catalog entries json given @catalog_name '''
         id = self.get_entity_id(catalog_name)
-        entries_json = requests.get(self.endpoint+'/netwin/nacatalogs?$filter=idCatEntity eq '+str(id))
+        entries_json = self._request(
+            'GET', self.endpoint+'/netwin/nacatalogs?$filter=idCatEntity eq '+str(id))
 
         if self.debug:
             print("\nDEBUG: get_entity_entries("+catalog_name+")\n")
@@ -86,7 +95,8 @@ class NaPortalBackend:
 
     def get_catalog_entities(self, catalog_name):
         ''' Gets a list of all the entities associated with @catalog_name '''
-        catalog_entities = requests.get(self.endpoint+'/netwin/catalog/entities-full?$filter=name eq \''+catalog_name+'\'')
+        catalog_entities = self._request(
+            'GET', self.endpoint+'/netwin/catalog/entities-full?$filter=name eq \''+catalog_name+'\'')
 
         if self.debug:
             print("\nDEBUG: get_catalog_entities("+catalog_name+")\n")
@@ -188,7 +198,9 @@ class NaPortalBackend:
         """Post the named JSON entity definition."""
         endpoint = self.endpoint+'/netwin/catalog-entities'
         with open(os.path.join(file_path, file_name + '.json'), 'r', encoding='utf-8') as entity_file:
-            insert_entity = requests.post(endpoint, headers=self.headers, data=entity_file.read().encode('utf-8'))
+            insert_entity = self._request(
+                'POST', endpoint, headers=self.headers,
+                data=entity_file.read().encode('utf-8'))
 
         if self.debug:
             print('\ninsert_entity result\n')
@@ -197,7 +209,7 @@ class NaPortalBackend:
 
     def delete_entity(self, entity_name):
         endpoint = self.endpoint+'/netwin/catalog-entities/'+entity_name
-        delete_entity = requests.delete(endpoint, headers=self.headers)
+        delete_entity = self._request('DELETE', endpoint, headers=self.headers)
         print('\nSystem Response (empty = success)\n')
         print(delete_entity.text)
 
@@ -206,7 +218,7 @@ class NaPortalBackend:
         catalog_entries=json.loads(catalog_entries)
         for instance in catalog_entries['nacatalogs']:
             endpoint = self.endpoint + '/netwin/nacatalogs/' + str(instance['id'])
-            requests.delete(endpoint, headers=self.headers)
+            self._request('DELETE', endpoint, headers=self.headers)
 
 
     def connectivity_check(self):
@@ -230,5 +242,8 @@ class NaPortalBackend:
 
 
     def restart(self):
-        print('Executing: sudo /etc/init.d/play-portal restart')
-        os.system('./etc/init.d/play-portal restart')
+        command = ['sudo', '/etc/init.d/play-portal', 'restart']
+        print('Executing: ' + ' '.join(command))
+        result = subprocess.run(command, check=False)
+        if result.returncode:
+            print('Portal restart failed with exit code {}.'.format(result.returncode))

@@ -100,13 +100,16 @@ class Portal:
                 record["status"] = response.status
                 record["headers"] = list(response.headers.items())
                 raw = response.read()
+                content_type = response.headers.get_content_type()
+                if download:
+                    record["response"] = "Download omitted from history ({} bytes).".format(len(raw))
+                    return self.file_response(raw, content_type)
                 text = raw.decode("utf-8", errors="replace")
                 record["response"] = text
-                content_type = response.headers.get_content_type()
         except HTTPError as exc:
             record["status"] = exc.code
             record["headers"] = list(exc.headers.items())
-            record["response"] = exc.read().decode("utf-8", errors="replace")
+            record["response"] = exc.read(2000).decode("utf-8", errors="replace")
             record["error"] = "Portal returned HTTP " + str(exc.code)
             exc.close()
             raise PortalError("Portal returned HTTP {}: {}".format(
@@ -116,8 +119,6 @@ class Portal:
             raise PortalError("Cannot reach portal: " + str(exc)) from exc
         finally:
             record["duration_ms"] = round((time.monotonic() - started) * 1000)
-        if download:
-            return self.file_response(raw, content_type)
         if not text.strip():
             if method == "GET" and not allow_empty:
                 raise PortalError("Portal returned an empty response.")

@@ -5,7 +5,8 @@ import subprocess
 from pathlib import Path
 import threading
 import unittest
-from unittest.mock import call, patch
+from email.message import Message
+from unittest.mock import MagicMock, call, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -68,6 +69,24 @@ class PortalTests(unittest.TestCase):
     def test_connectivity_check_returns_false_when_connection_fails(self):
         with patch.object(web.socket, "create_connection", side_effect=OSError("connection refused")):
             self.assertFalse(self.portal.connectivity_check())
+
+    def test_download_body_is_not_copied_into_request_history(self):
+        body = b"\x00large download payload"
+        response = MagicMock()
+        response.status = 200
+        response.headers = Message()
+        response.headers["Content-Type"] = "application/octet-stream"
+        response.read.return_value = body
+        response.__enter__.return_value = response
+
+        with patch.object(self.portal.opener, "open", return_value=response):
+            result = self.portal.request("GET", "/download", download=True)
+
+        self.assertEqual(result["_download"]["data"], web.base64.b64encode(body).decode("ascii"))
+        self.assertEqual(
+            self.portal.trace[-1]["response"],
+            "Download omitted from history ({} bytes).".format(len(body)),
+        )
 
 
 class DispatchTests(unittest.TestCase):
