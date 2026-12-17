@@ -18,7 +18,6 @@ const pages = {
   "go-catalog": ["GO catalog", "Browse families, RFSs, and catalog templates."],
   "go-templates": ["GO templates", "Search, create, update, activate, or remove templates."],
   "go-operations": ["GO operations", "Search operations, create an operation, or view operation details."],
-  "coming-soon": ["", "Dedicated workflows for this API group are coming soon."],
 };
 const workflowRoutes = {
   "mpt-families": { tag: "MPT", path: /^\/na-portal-mpt-rest-interface\/restful\/naportal\/mpt\/families$/ },
@@ -82,14 +81,15 @@ function connectionProfile() {
   if (state.page === "api-explorer") {
     return ["GO", "MPT"].includes($("api-group").value) ? "go-mpt" : "data";
   }
-  return workflowRoutes[state.page] || state.page === "coming-soon" ? "go-mpt" : "data";
+  return workflowRoutes[state.page] ? "go-mpt" : "data";
 }
 
 function renderConnection() {
   const profile = connectionProfile();
   $("health-backend-label").hidden = !checkingHealth();
-  $("data-connection").hidden = profile !== "data";
-  $("go-mpt-connection").hidden = profile !== "go-mpt";
+  for (const name of ["data", "go-mpt"]) {
+    $(`${name}-connection-info`).hidden = $(`${name}-connection`).hidden = profile !== name;
+  }
 }
 
 function endpoint() {
@@ -579,22 +579,26 @@ function showPage(page) {
   state.page = page;
   renderConnection();
   const [title, description] = pages[page];
-  $("page-title").textContent = page === "coming-soon" ? $("workflow-group").value : title;
+  $("status").hidden = true;
+  $("page-title").textContent = title;
   $("page-description").textContent = description;
-  document.querySelectorAll("nav button").forEach((button) => {
-    button.classList.toggle("active", button.dataset.page === page);
-    if (button.dataset.page === page) button.setAttribute("aria-current", "page");
+  document.querySelectorAll(".feature-nav button[data-page]").forEach((button) => {
+    const active = button.dataset.page === page;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
+  });
+  document.querySelectorAll(".feature-nav button[aria-controls]").forEach((button) => {
+    const nav = $(button.getAttribute("aria-controls"));
+    nav.hidden = !nav.querySelector(".active");
+    button.setAttribute("aria-expanded", String(!nav.hidden));
   });
   for (const id of ["api-explorer", "health-check", "entries", "insert-entity", "insert-entry", "delete"]) {
     $(id + "-panel").hidden = id !== page;
   }
   $("result-panel").hidden = true;
   $("mpt-panel").hidden = !workflowRoutes[page];
-  if (workflowRoutes[page]) {
-    $("status").hidden = true;
-    renderWorkflowOperations();
-  }
+  if (workflowRoutes[page]) renderWorkflowOperations();
   $("entity-picker").hidden = !["entities", "entries", "insert-entry", "delete-entity", "delete-entries"].includes(page);
   $("entity-count").hidden = $("entity-picker").hidden;
   if (page.startsWith("delete-")) {
@@ -698,18 +702,15 @@ async function insertEntries() {
   });
 }
 
-document.querySelectorAll("nav button").forEach((button) => {
+document.querySelectorAll(".feature-nav button[data-page]").forEach((button) => {
   button.addEventListener("click", () => showPage(button.dataset.page));
 });
-$("workflow-group").onchange = () => {
-  const group = $("workflow-group").value;
-  $("data-management-nav").hidden = group !== "Data Management";
-  $("mpt-nav").hidden = group !== "MPT";
-  $("go-nav").hidden = group !== "GO";
-  $("status").hidden = true;
-  showPage(group === "MPT" ? "mpt-families" : group === "GO" ? "go-catalog"
-    : group === "Data Management" ? "entities" : "coming-soon");
-};
+document.querySelectorAll(".feature-nav button[aria-controls]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const nav = $(button.getAttribute("aria-controls"));
+    if (nav.hidden) showPage(nav.querySelector("button[data-page]").dataset.page);
+  });
+});
 $("refresh-entities").onclick = discoverEntities;
 $("entity-search").oninput = renderEntities;
 bindCopyButton($("copy-entity-name"), $("selected-entity-name"));

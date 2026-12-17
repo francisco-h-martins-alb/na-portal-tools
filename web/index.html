@@ -10,7 +10,7 @@
 </head>
 <body>
   <main>
-    <header>
+    <header class="app-header">
       <div class="brand">
         <span class="logo" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
@@ -19,64 +19,67 @@
             <path d="M3 12h18m-11 0v2h4v-2"/>
           </svg>
         </span>
-        <div><strong>NA Portal Tools</strong><small>Local administration</small></div>
+        <div class="brand-name"><strong>NA Portal Tools</strong><small>Local administration</small></div>
       </div>
-      <span class="badge">Changes affect the selected backend</span>
+      <nav class="feature-nav" aria-label="Features">
+        <button type="button" data-page="api-explorer" class="active" aria-current="page">API Explorer</button>
+        <button type="button" data-page="health-check">Health check</button>
+        <button type="button" aria-controls="data-management-nav" aria-expanded="false">Data Management</button>
+        <button type="button" aria-controls="go-nav" aria-expanded="false">GO</button>
+        <button type="button" aria-controls="mpt-nav" aria-expanded="false">MPT</button>
+      </nav>
+      <span class="badge backend-advisory">
+        <svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m10.3 3.9-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3.1l-8-14a2 2 0 0 0-3.4 0Z"/>
+          <path d="M12 9v4m0 4h.01"/>
+        </svg>
+        <span>Changes affect the selected backend</span>
+      </span>
+      <nav id="data-management-nav" class="feature-nav workflow-nav" aria-label="Data Management workflows" hidden>
+        <button type="button" data-page="entities">Entities</button>
+        <button type="button" data-page="entries">Entries</button>
+        <button type="button" data-page="insert-entity">Add entity</button>
+        <button type="button" data-page="delete-entity">Delete entity</button>
+        <button type="button" data-page="insert-entry">Add entries</button>
+        <button type="button" data-page="delete-entries">Clear entries</button>
+      </nav>
+      <nav id="go-nav" class="feature-nav workflow-nav" aria-label="GO workflows" hidden>
+        <button type="button" data-page="go-catalog">Catalog</button>
+        <button type="button" data-page="go-templates">Templates</button>
+        <button type="button" data-page="go-operations">Operations</button>
+      </nav>
+      <nav id="mpt-nav" class="feature-nav workflow-nav" aria-label="MPT workflows" hidden>
+        <button type="button" data-page="mpt-families">Families</button>
+        <button type="button" data-page="mpt-operations">Operations</button>
+        <button type="button" data-page="mpt-states">Bulk states</button>
+        <button type="button" data-page="mpt-bulk-files">Bulk files</button>
+        <button type="button" data-page="mpt-nodes">Nodes</button>
+      </nav>
     </header>
-    <nav aria-label="Features">
-      <div class="nav-group">
-        <span class="nav-label">REST API</span>
-        <button data-page="api-explorer" class="active">API Explorer</button>
-        <button data-page="health-check">✓ <span>Health check</span></button>
-      </div>
-      <div class="nav-group">
-        <select id="workflow-group" aria-label="Workflow API group">
-          <option value="Data Management">Data Management</option>
-          <option value="GO">GO</option>
-          <option value="MPT">MPT</option>
-        </select>
-        <div id="data-management-nav" class="nav-group">
-          <button data-page="entities">Entities</button>
-          <button data-page="entries">Entries</button>
-          <button data-page="insert-entity">Add entity</button>
-          <button data-page="delete-entity">Delete entity</button>
-          <button data-page="insert-entry">Add entries</button>
-          <button data-page="delete-entries">Clear entries</button>
-        </div>
-        <div id="mpt-nav" class="nav-group" hidden>
-          <button data-page="mpt-families">Families</button>
-          <button data-page="mpt-operations">Operations</button>
-          <button data-page="mpt-states">Bulk states</button>
-          <button data-page="mpt-bulk-files">Bulk files</button>
-          <button data-page="mpt-nodes">Nodes</button>
-        </div>
-        <div id="go-nav" class="nav-group" hidden>
-          <button data-page="go-catalog">Catalog</button>
-          <button data-page="go-templates">Templates</button>
-          <button data-page="go-operations">Operations</button>
-        </div>
-      </div>
-    </nav>
     <section class="connection card" aria-label="Backend connection">
-      <label id="health-backend-label" hidden>Backend to check
-        <select id="health-backend">
-          <option value="data">Data Management</option>
-          <option value="go-mpt">GO / MPT</option>
-        </select>
-      </label>
-      <div id="data-connection" class="connection-profile" role="group" aria-labelledby="data-connection-title">
-        <div><strong id="data-connection-title">Data Management backend</strong>
-          <small><strong>Kubernetes tip:</strong> Port-forward the <strong><code>na-portal-core-reference-data</code></strong> pod. Use <code>localhost</code> and the forwarded local port.</small>
-        </div>
-        <label>Host<input id="data-host" value="localhost" placeholder="Hostname or IP" autocomplete="off"></label>
-        <label class="port">Port<input id="data-port" type="number" value="9015" min="1" max="65535"></label>
+      <div id="data-connection-info" class="connection-info">
+        <strong id="data-connection-title">Data Management backend</strong>
+        <small><strong>Kubernetes tip:</strong> Port-forward the <strong><code>na-portal-core-reference-data</code></strong> pod. Use <code>localhost</code> and the forwarded local port.</small>
       </div>
-      <div id="go-mpt-connection" class="connection-profile" role="group" aria-labelledby="go-mpt-connection-title" hidden>
-        <div><strong id="go-mpt-connection-title">GO / MPT backend</strong>
-          <small><strong>Kubernetes tip:</strong> Port-forward the <strong><code>na-portal-mpt-go</code></strong> pod. Use <code>localhost</code> and the forwarded local port.</small>
+      <div id="go-mpt-connection-info" class="connection-info" hidden>
+        <strong id="go-mpt-connection-title">GO / MPT backend</strong>
+        <small><strong>Kubernetes tip:</strong> Port-forward the <strong><code>na-portal-mpt-go</code></strong> pod. Use <code>localhost</code> and the forwarded local port.</small>
+      </div>
+      <div class="connection-controls">
+        <label id="health-backend-label" hidden>Backend to check
+          <select id="health-backend">
+            <option value="data">Data Management</option>
+            <option value="go-mpt">GO / MPT</option>
+          </select>
+        </label>
+        <div id="data-connection" class="connection-profile" role="group" aria-labelledby="data-connection-title">
+          <label>Host<input id="data-host" value="localhost" placeholder="Hostname or IP" autocomplete="off"></label>
+          <label class="port">Port<input id="data-port" type="number" value="9015" min="1" max="65535"></label>
         </div>
-        <label>Host<input id="go-mpt-host" value="localhost" placeholder="Hostname or IP" autocomplete="off"></label>
-        <label class="port">Port<input id="go-mpt-port" type="number" value="9015" min="1" max="65535"></label>
+        <div id="go-mpt-connection" class="connection-profile" role="group" aria-labelledby="go-mpt-connection-title" hidden>
+          <label>Host<input id="go-mpt-host" value="localhost" placeholder="Hostname or IP" autocomplete="off"></label>
+          <label class="port">Port<input id="go-mpt-port" type="number" value="9015" min="1" max="65535"></label>
+        </div>
       </div>
       <small id="connection-storage-warning" role="status" hidden>Browser storage is unavailable. Connection settings may not be saved after this page closes.</small>
     </section>
