@@ -1,0 +1,16 @@
+{
+  "entities": {
+    "entities": [
+      { "name": "demo.sites", "id": "42" },
+      { "name": "demo.regions", "id": "43" },
+      { "name": "demo.devices", "id": "44" }
+    ]
+  },
+  "entries": {
+    "entries": [
+      { "id": 101, "idCatEntity": 42, "name": "North Campus", "externalCode": "SITE-101" },
+      { "id": 102, "idCatEntity": 42, "name": "South Campus", "externalCode": "SITE-102" },
+      { "id": 103, "idCatEntity": 42, "name": "West Campus", "externalCode": "SITE-103" }
+    ]
+  }
+}
