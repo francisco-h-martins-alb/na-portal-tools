@@ -10,11 +10,30 @@ const pages = {
   "delete-entity": ["Delete entity", "Remove a selected catalog entity from the portal."],
   "insert-entry": ["Insert entry", "Create entries in the selected catalog."],
   "delete-entries": ["Delete all entries", "Clear every entry in the selected catalog."],
+  "mpt-families": ["MPT families", "List families or narrow the results with optional query parameters."],
+  "mpt-operations": ["MPT operations", "List operations, search operation headers, or look up headers by operation ID."],
+  "mpt-states": ["MPT bulk states", "List the possible states of bulk operations."],
+  "mpt-bulk-files": ["MPT bulk files", "Download an input or output file by bulk ID and file type."],
+  "mpt-nodes": ["MPT nodes", "List, create, update, or remove nodes on the selected backend."],
+  "go-catalog": ["GO catalog", "Browse families, RFSs, and catalog templates."],
+  "go-templates": ["GO templates", "Search, create, update, activate, or remove templates."],
+  "go-operations": ["GO operations", "Search operations, create an operation, or view operation details."],
   "coming-soon": ["", "Dedicated workflows for this API group are coming soon."],
 };
+const workflowRoutes = {
+  "mpt-families": { tag: "MPT", path: /^\/na-portal-mpt-rest-interface\/restful\/naportal\/mpt\/families$/ },
+  "mpt-operations": { tag: "MPT", path: /^\/na-portal-mpt-rest-interface\/restful\/naportal\/mpt\/operations(?:\/(?:\{id\}\/)?hdrs)?$/ },
+  "mpt-states": { tag: "MPT", path: /^\/na-portal-mpt-rest-interface\/restful\/naportal\/mpt\/states$/ },
+  "mpt-bulk-files": { tag: "MPT", path: /^\/na-portal-mpt-rest-interface\/restful\/naportal\/mpt\/bulks\/\{id\}\/\{type\}$/ },
+  "mpt-nodes": { tag: "MPT", path: /^\/na-portal-mpt-rest-interface\/restful\/naportal\/nodes(?:\/\{endpointName\})?$/ },
+  "go-catalog": { tag: "GO", path: /^\/na-portal-go-rest-interface\/restful\/naportal\/go\/catalog\/(?:families|rfs|templates)$/ },
+  "go-templates": { tag: "GO", path: /^\/na-portal-go-rest-interface\/restful\/naportal\/go\/(?:templates(?:\/\{id\}(?:\/(?:child|onoff))?)?|catalog\/templates\/\{id\}\/definition)$/ },
+  "go-operations": { tag: "GO", path: /^\/na-portal-(?:mpt|go)-rest-interface\/restful\/naportal\/go\/operations(?:\/\{id\}\/details)?$/ },
+};
+const operationId = (operation) => `${operation.method} ${operation.path}`;
 const state = {
   page: "api-explorer", entities: [], selected: null, entries: [], entriesLoaded: false,
-  apiOperations: [], token: null, busy: false,
+  apiOperations: [], apiOperationsStatus: "loading", token: null, busy: false,
   callCount: 0,
 };
 
@@ -25,8 +44,7 @@ function status(message, kind = "") {
 }
 
 function bindCopyButton(button, source) {
-  const label = button.getAttribute("aria-label");
-  button.title = label;
+  button.title = button.getAttribute("aria-label") ?? button.textContent;
   button.classList.add("copy-button");
   button.append($("copy-icon").content.cloneNode(true));
   let reset;
@@ -54,16 +72,42 @@ function bindCopyButton(button, source) {
   };
 }
 
+function checkingHealth() {
+  return state.page === "health-check"
+    || (state.page === "api-explorer" && $("api-group").value === "Health Check");
+}
+
+function connectionProfile() {
+  if (checkingHealth()) return $("health-backend").value;
+  if (state.page === "api-explorer") {
+    return ["GO", "MPT"].includes($("api-group").value) ? "go-mpt" : "data";
+  }
+  return workflowRoutes[state.page] || state.page === "coming-soon" ? "go-mpt" : "data";
+}
+
+function renderConnection() {
+  const profile = connectionProfile();
+  $("health-backend-label").hidden = !checkingHealth();
+  $("data-connection").hidden = profile !== "data";
+  $("go-mpt-connection").hidden = profile !== "go-mpt";
+}
+
 function endpoint() {
-  return { host: $("host").value.trim(), port: $("port").value };
+  const profile = connectionProfile();
+  return { host: $(`${profile}-host`).value.trim(), port: $(`${profile}-port`).value };
 }
 
 function requireEntity() {
   if (!state.selected) throw new Error("Discover entities and select an entity first.");
-  return state.selected.name;
+  return state.selected;
+}
+
+function entityTarget({ name, id }) {
+  return { entity: name, entity_id: id };
 }
 
 async function api(action, extra = {}) {
+  const backend = endpoint();
   if (!state.token) {
     const response = await fetch("/api/session", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not initialize the session. Reload the page.");
@@ -72,7 +116,7 @@ async function api(action, extra = {}) {
   const response = await fetch("/api/action", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Portal-Token": state.token },
-    body: JSON.stringify({ ...endpoint(), action, ...extra }),
+    body: JSON.stringify({ ...backend, action, ...extra }),
   });
   let result;
   try {
@@ -83,6 +127,11 @@ async function api(action, extra = {}) {
   recordOperation(action, result, response.ok);
   if (!response.ok) throw new Error(result.error || `Request failed (HTTP ${response.status}).`);
   return result;
+}
+
+function scrollTerminalToLatest() {
+  const terminal = $("terminal-output");
+  terminal.scrollTop = terminal.scrollHeight;
 }
 
 function recordOperation(action, result, ok) {
@@ -99,36 +148,47 @@ function recordOperation(action, result, ok) {
     if (output.response !== undefined && output.response !== null) {
       const response = output.response;
       text += response && response._download
-        ? `\nBinary response (${response._download.content_type}); downloaded by the browser.`
+        ? `\nFile response (${response._download.content_type}); sent to the browser's downloads.`
         : "\n" + (typeof response === "string" ? response : JSON.stringify(response, null, 2));
     }
   }
   if (!calls.length) text += "\n(No HTTP call: local operation or validation.)";
   $("terminal-output").value += `${title}\n${text}\n\n`;
-  $("terminal-output").scrollTop = $("terminal-output").scrollHeight;
-  if (calls.length && state.callCount === 0) $("api-calls").replaceChildren();
-  for (const call of calls) {
+  scrollTerminalToLatest();
+  if (!calls.length) return;
+
+  const callList = $("api-calls");
+  if (state.callCount === 0) callList.replaceChildren();
+  for (const previous of callList.querySelectorAll(".api-call[open]")) previous.open = false;
+  for (const [index, call] of calls.entries()) {
     state.callCount += 1;
     const details = document.createElement("details");
     details.className = "api-call";
-    details.open = true;
+    details.open = index === calls.length - 1;
     const summary = document.createElement("summary");
-    summary.textContent = `#${state.callCount} ${call.method} ${call.url} / ${call.status ?? "NETWORK ERROR"} / ${call.duration_ms} ms`;
+    const url = document.createElement("span");
+    url.textContent = call.url;
+    summary.append(`#${state.callCount} ${call.method} `, url, ` / ${call.status ?? "NETWORK ERROR"} / ${call.duration_ms} ms`);
     details.append(summary);
     const curlLabel = document.createElement("label");
     curlLabel.textContent = "Editable curl command";
     const curl = document.createElement("textarea");
     curl.className = "curl-command";
-    curl.rows = 4;
+    curl.rows = 1;
     curl.spellcheck = false;
     curl.value = call.curl;
     curlLabel.append(curl);
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.className = "secondary";
-    copy.setAttribute("aria-label", "Copy curl command");
-    bindCopyButton(copy, curl);
-    details.append(copy, curlLabel);
+    const copyActions = document.createElement("div");
+    copyActions.className = "api-call-copy-actions";
+    for (const [label, source] of [["Copy curl", curl], ["Copy URL", url]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = label;
+      bindCopyButton(button, source);
+      copyActions.append(button);
+    }
+    details.append(copyActions, curlLabel);
     const responseLabel = document.createElement("label");
     responseLabel.textContent = "Response body (text preview)";
     const responseText = document.createElement("textarea");
@@ -144,7 +204,7 @@ function recordOperation(action, result, ok) {
     ].join("\n");
     responseLabel.append(responseText);
     details.append(responseLabel);
-    $("api-calls").append(details);
+    callList.prepend(details);
   }
 }
 
@@ -173,6 +233,8 @@ async function task(label, work) {
 
 function updateButtons() {
   $("download-entries").disabled = !state.entriesLoaded;
+  $("execute-mpt-operation").disabled = state.busy || !$("mpt-operation").value;
+  $("load-mpt-example").disabled = state.busy;
 }
 
 function clearEntries() {
@@ -264,11 +326,9 @@ function renderEntries() {
   output.append(table);
 }
 
-function selectedOperation() {
-  const [method, ...pathParts] = $("api-operation").value.split(" ");
-  const path = pathParts.join(" ");
-  return state.apiOperations.find((operation) =>
-    operation.method === method && operation.path === path);
+function selectedOperation(selectId = "api-operation") {
+  const selected = $(selectId).value;
+  return state.apiOperations.find((operation) => operationId(operation) === selected);
 }
 
 function renderApiOperations() {
@@ -289,14 +349,15 @@ function renderApiOperations() {
   operationSelect.replaceChildren();
   for (const operation of operations) {
     const option = document.createElement("option");
-    option.value = `${operation.method} ${operation.path}`;
-    option.textContent = `${operation.method} ${operation.path} — ${operation.summary}`;
+    option.value = operationId(operation);
+    option.textContent = `${option.value} — ${operation.summary}`;
     operationSelect.append(option);
   }
-  if (operations.some((operation) => `${operation.method} ${operation.path}` === previousOperation)) {
+  if (operations.some((operation) => operationId(operation) === previousOperation)) {
     operationSelect.value = previousOperation;
   }
   renderPathParameters();
+  if (state.page === "api-explorer") renderConnection();
 }
 
 function renderPathParameters() {
@@ -360,10 +421,102 @@ async function loadApiOperations() {
     const response = await fetch("/api/operations", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not load the documented API operations.");
     state.apiOperations = await response.json();
+    state.apiOperationsStatus = "ready";
     renderApiOperations();
   } catch (error) {
+    state.apiOperationsStatus = "failed";
     status(error.message, "error");
   }
+  if (workflowRoutes[state.page]) renderWorkflowOperations();
+}
+
+function renderWorkflowOperations() {
+  const select = $("mpt-operation");
+  const route = workflowRoutes[state.page];
+  select.replaceChildren();
+  for (const operation of state.apiOperations) {
+    if (operation.tag !== route.tag || !route.path.test(operation.path)) continue;
+    const option = document.createElement("option");
+    option.value = operationId(operation);
+    option.textContent = `${operation.method} — ${operation.summary}`;
+    select.append(option);
+  }
+  $("mpt-operation-label").hidden = select.options.length < 2;
+  renderMptFields();
+}
+
+function renderMptFields() {
+  const operation = selectedOperation("mpt-operation");
+  const summary = $("mpt-operation-summary");
+  const fields = $("mpt-parameters");
+  const body = $("mpt-body");
+  fields.replaceChildren();
+  body.value = "";
+  body.required = Boolean(operation?.body?.required);
+  $("mpt-body-label").hidden = !operation?.body;
+  $("mpt-body-label").firstElementChild.textContent =
+    `Request body (${body.required ? "required" : "optional"} JSON)`;
+  $("load-mpt-example").hidden =
+    !operation || !(operation.body || operation.parameters.some((parameter) => "example" in parameter));
+  $("result-panel").hidden = true;
+  updateButtons();
+  if (!operation) {
+    summary.textContent = {
+      loading: "Loading MPT operations...",
+      failed: "Could not load MPT operations. Reload the page to try again.",
+      ready: "No documented operations are available for this workflow.",
+    }[state.apiOperationsStatus];
+    return;
+  }
+  summary.textContent = operationId(operation);
+  const button = $("execute-mpt-operation");
+  button.textContent = operation.method !== "GET" ? "Review and send"
+    : state.page === "mpt-bulk-files" ? "Download file" : "Run request";
+  for (const parameter of operation.parameters) {
+    if (parameter.in !== "path" && parameter.in !== "query") continue;
+    const label = document.createElement("label");
+    label.textContent = `${parameter.name}${parameter.required ? " (required)" : ""}`;
+    const input = document.createElement("input");
+    input.autocomplete = "off";
+    input.required = parameter.required;
+    input.dataset.parameter = parameter.name;
+    input.dataset.location = parameter.in;
+    if ("example" in parameter) input.placeholder = `Example: ${parameter.example}`;
+    label.append(input);
+    fields.append(label);
+  }
+}
+
+function loadMptExample() {
+  const operation = selectedOperation("mpt-operation");
+  if (!operation) return;
+  for (const input of $("mpt-parameters").querySelectorAll("input")) {
+    const parameter = operation.parameters.find((p) =>
+      p.name === input.dataset.parameter && p.in === input.dataset.location);
+    if (parameter && "example" in parameter) input.value = String(parameter.example);
+  }
+  if (operation.body) $("mpt-body").value = JSON.stringify(operation.body.example, null, 2);
+  status("Example loaded. Review sample values before sending.");
+}
+
+async function executeMptOperation(event) {
+  event.preventDefault();
+  const operation = selectedOperation("mpt-operation");
+  if (!operation) { status("Choose a documented MPT operation first.", "error"); return; }
+  const params = { path: {}, query: {} };
+  let payload;
+  try {
+    for (const input of $("mpt-parameters").querySelectorAll("input")) {
+      const value = input.value.trim();
+      if (!value && input.required) throw new Error(`Enter a value for ${input.dataset.parameter}.`);
+      if (value) params[input.dataset.location][input.dataset.parameter] = value;
+    }
+    if (operation.body && $("mpt-body").value.trim()) payload = parseEditor("mpt-body");
+  } catch (error) {
+    status(error.message, "error");
+    return;
+  }
+  await runApiOperation(operation, params.path, params.query, payload);
 }
 
 function downloadResponse(download) {
@@ -393,24 +546,28 @@ async function executeApiOperation() {
       ? "Provide valid JSON for the query parameters or request body." : error.message, "error");
     return;
   }
+  const pathParams = Object.fromEntries([...$("api-path-params").querySelectorAll("[data-path-parameter]")]
+    .map((input) => [input.dataset.pathParameter, input.value]));
+  await runApiOperation(operation, pathParams, query, payload);
+}
+
+async function runApiOperation(operation, pathParams, query, payload) {
+  if (state.busy) return;
   if (operation.body?.required && (payload === undefined || payload === null)) {
     status("This operation requires a JSON request body.", "error");
     return;
   }
-  const pathParams = Object.fromEntries([...$("api-path-params").querySelectorAll("[data-path-parameter]")]
-    .map((input) => [input.dataset.pathParameter, input.value]));
-  const operationId = `${operation.method} ${operation.path}`;
-  const request = { operation: operationId, path_params: pathParams, query };
+  const request = { operation: operationId(operation), path_params: pathParams, query };
   if (payload !== undefined) request.payload = payload;
   if (operation.method !== "GET") {
-    const preview = { operation: operationId, path_params: pathParams, query, payload };
     if (!await confirmOperation(
       `Send ${operation.method} ${operation.path} to ${endpoint().host}:${endpoint().port}?`,
-      "", preview,
+      "", request,
     )) return;
     request.confirm = true;
   }
   await task("Calling documented API operation...", async () => {
+    $("result-panel").hidden = true;
     const result = await api("api_request", request);
     if (result.response && result.response._download) downloadResponse(result.response._download);
     showResult(result);
@@ -420,6 +577,7 @@ async function executeApiOperation() {
 function showPage(page) {
   if (state.busy) return;
   state.page = page;
+  renderConnection();
   const [title, description] = pages[page];
   $("page-title").textContent = page === "coming-soon" ? $("workflow-group").value : title;
   $("page-description").textContent = description;
@@ -432,6 +590,11 @@ function showPage(page) {
     $(id + "-panel").hidden = id !== page;
   }
   $("result-panel").hidden = true;
+  $("mpt-panel").hidden = !workflowRoutes[page];
+  if (workflowRoutes[page]) {
+    $("status").hidden = true;
+    renderWorkflowOperations();
+  }
   $("entity-picker").hidden = !["entities", "entries", "insert-entry", "delete-entity", "delete-entries"].includes(page);
   $("entity-count").hidden = $("entity-picker").hidden;
   if (page.startsWith("delete-")) {
@@ -441,7 +604,7 @@ function showPage(page) {
       ? "This permanently deletes the selected entity definition. This operation cannot be undone here."
       : "This permanently deletes every entry in the selected entity. Download a JSON backup from List entries first. The entity definition is kept.";
   }
-  if (page === "entries" && state.selected && !state.entriesLoaded) loadEntries();
+  if (page === "entries" && state.selected) loadEntries();
 }
 
 async function discoverEntities() {
@@ -462,11 +625,11 @@ function loadEntries() {
   return task("Loading entries...", async () => {
     const entity = requireEntity();
     clearEntries();
-    const result = await api("entries", { entity });
+    const result = await api("entries", entityTarget(entity));
     state.entries = result.entries;
     state.entriesLoaded = true;
     renderEntries();
-    status(`Loaded ${state.entries.length} entries for ${entity}.`);
+    status(`Loaded ${state.entries.length} entries for ${entity.name}.`);
   });
 }
 
@@ -526,10 +689,10 @@ async function insertEntries() {
     }
   } catch (error) { status(error.message, "error"); return; }
   const count = Array.isArray(payload) ? payload.length : 1;
-  if (!await confirmOperation(`Insert ${count} entries into ${entity} on ${endpoint().host}:${endpoint().port}? Existing entries will remain.`, "", payload)) return;
+  if (!await confirmOperation(`Insert ${count} entries into ${entity.name} on ${endpoint().host}:${endpoint().port}? Existing entries will remain.`, "", payload)) return;
   await task("Inserting entries...", async () => {
     clearEntries();
-    showResult(await api("insert_entries", { entity, payload, confirm: true }));
+    showResult(await api("insert_entries", { ...entityTarget(entity), payload, confirm: true }));
     $("entry-json").value = "";
     $("entry-file").value = "";
   });
@@ -539,21 +702,38 @@ document.querySelectorAll("nav button").forEach((button) => {
   button.addEventListener("click", () => showPage(button.dataset.page));
 });
 $("workflow-group").onchange = () => {
-  const supported = $("workflow-group").value === "Data Management";
-  $("data-management-nav").hidden = !supported;
-  $("workflow-coming-soon").hidden = supported;
+  const group = $("workflow-group").value;
+  $("data-management-nav").hidden = group !== "Data Management";
+  $("mpt-nav").hidden = group !== "MPT";
+  $("go-nav").hidden = group !== "GO";
   $("status").hidden = true;
-  showPage(supported ? "entities" : "coming-soon");
+  showPage(group === "MPT" ? "mpt-families" : group === "GO" ? "go-catalog"
+    : group === "Data Management" ? "entities" : "coming-soon");
 };
 $("refresh-entities").onclick = discoverEntities;
 $("entity-search").oninput = renderEntities;
 bindCopyButton($("copy-entity-name"), $("selected-entity-name"));
 bindCopyButton($("copy-entity-id"), $("selected-entity-id"));
 $("entry-search").oninput = renderEntries;
-$("api-group").onchange = renderApiOperations;
+$("api-group").onchange = () => {
+  $("status").hidden = true;
+  $("result-panel").hidden = true;
+  renderApiOperations();
+};
 $("api-operation").onchange = renderPathParameters;
 $("load-api-example").onclick = loadApiExample;
 $("execute-api-operation").onclick = executeApiOperation;
+$("mpt-operation").onchange = () => {
+  $("status").hidden = true;
+  renderMptFields();
+};
+$("load-mpt-example").onclick = loadMptExample;
+$("mpt-form").onsubmit = executeMptOperation;
+$("health-backend").onchange = () => {
+  $("status").hidden = true;
+  $("result-panel").hidden = true;
+  renderConnection();
+};
 $("run-health-check").onclick = () => task("Checking backend health...", async () => {
   $("result-panel").hidden = true;
   showResult(await api("health_check"));
@@ -566,17 +746,33 @@ $("run-connectivity-check").onclick = () => task("Checking TCP connectivity...",
 $("load-entries").onclick = loadEntries;
 $("insert-entries").onclick = insertEntries;
 
-for (const id of ["host", "port"]) {
-  $(id).addEventListener("input", () => {
-    state.entities = [];
-    state.selected = null;
-    clearEntries();
-    $("entry-json").value = "";
-    $("entry-file").value = "";
-    $("result-panel").hidden = true;
-    $("status").hidden = true;
-    renderEntities();
-  });
+for (const profile of ["data", "go-mpt"]) {
+  for (const field of ["host", "port"]) {
+    const input = $(`${profile}-${field}`);
+    const key = `na-portal-tools.${profile}.${field}`;
+    try {
+      input.value = localStorage.getItem(key) ?? input.value;
+    } catch {
+      $("connection-storage-warning").hidden = false;
+    }
+    input.addEventListener("input", () => {
+      try {
+        localStorage.setItem(key, input.value);
+      } catch {
+        $("connection-storage-warning").hidden = false;
+      }
+      if (profile === "data") {
+        state.entities = [];
+        state.selected = null;
+        clearEntries();
+        $("entry-json").value = "";
+        $("entry-file").value = "";
+        renderEntities();
+      }
+      $("result-panel").hidden = true;
+      $("status").hidden = true;
+    });
+  }
 }
 
 for (const [fileId, editorId] of [["entity-file", "entity-json"], ["entry-file", "entry-json"]]) {
@@ -616,12 +812,12 @@ $("delete-action").onclick = async () => {
   try { entity = requireEntity(); } catch (error) { status(error.message, "error"); return; }
   const action = state.page === "delete-entity" ? "delete_entity" : "delete_entries";
   const operation = action === "delete_entity" ? "Permanently delete entity" : "Permanently delete ALL entries in";
-  if (!await confirmOperation(`${operation} ${entity} on ${endpoint().host}:${endpoint().port}? This cannot be undone.`, entity)) return;
+  if (!await confirmOperation(`${operation} ${entity.name} on ${endpoint().host}:${endpoint().port}? This cannot be undone.`, entity.name)) return;
   await task("Deleting...", async () => {
     clearEntries();
-    showResult(await api(action, { entity, confirm: true }));
+    showResult(await api(action, { ...entityTarget(entity), confirm: true }));
     if (action === "delete_entity") {
-      state.entities = state.entities.filter((e) => e.name !== entity);
+      state.entities = state.entities.filter((e) => e.name !== entity.name);
       state.selected = null;
       renderEntities();
     }
@@ -641,6 +837,12 @@ $("download-entries").onclick = () => {
 
 loadApiOperations();
 showPage("api-explorer");
+
+for (const panel of [$("api-console"), $("terminal-output-panel")]) {
+  panel.addEventListener("toggle", () => {
+    if (panel.open) scrollTerminalToLatest();
+  });
+}
 
 $("clear-console").onclick = () => {
   $("terminal-output").value = "";

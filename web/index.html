@@ -43,13 +43,42 @@
           <button data-page="insert-entry">Add entries</button>
           <button data-page="delete-entries">Clear entries</button>
         </div>
-        <span id="workflow-coming-soon" class="badge" hidden>Coming soon</span>
+        <div id="mpt-nav" class="nav-group" hidden>
+          <button data-page="mpt-families">Families</button>
+          <button data-page="mpt-operations">Operations</button>
+          <button data-page="mpt-states">Bulk states</button>
+          <button data-page="mpt-bulk-files">Bulk files</button>
+          <button data-page="mpt-nodes">Nodes</button>
+        </div>
+        <div id="go-nav" class="nav-group" hidden>
+          <button data-page="go-catalog">Catalog</button>
+          <button data-page="go-templates">Templates</button>
+          <button data-page="go-operations">Operations</button>
+        </div>
       </div>
     </nav>
     <section class="connection card" aria-label="Backend connection">
-      <div><strong>Backend connection</strong><small>HTTP endpoint used for portal API requests</small></div>
-      <label>Host<input id="host" value="localhost" placeholder="Hostname or IP" autocomplete="off"></label>
-      <label class="port">Port<input id="port" type="number" value="9015" min="1" max="65535"></label>
+      <label id="health-backend-label" hidden>Backend to check
+        <select id="health-backend">
+          <option value="data">Data Management</option>
+          <option value="go-mpt">GO / MPT</option>
+        </select>
+      </label>
+      <div id="data-connection" class="connection-profile" role="group" aria-labelledby="data-connection-title">
+        <div><strong id="data-connection-title">Data Management backend</strong>
+          <small><strong>Kubernetes tip:</strong> Port-forward the <strong><code>na-portal-core-reference-data</code></strong> pod. Use <code>localhost</code> and the forwarded local port.</small>
+        </div>
+        <label>Host<input id="data-host" value="localhost" placeholder="Hostname or IP" autocomplete="off"></label>
+        <label class="port">Port<input id="data-port" type="number" value="9015" min="1" max="65535"></label>
+      </div>
+      <div id="go-mpt-connection" class="connection-profile" role="group" aria-labelledby="go-mpt-connection-title" hidden>
+        <div><strong id="go-mpt-connection-title">GO / MPT backend</strong>
+          <small><strong>Kubernetes tip:</strong> Port-forward the <strong><code>na-portal-mpt-go</code></strong> pod. Use <code>localhost</code> and the forwarded local port.</small>
+        </div>
+        <label>Host<input id="go-mpt-host" value="localhost" placeholder="Hostname or IP" autocomplete="off"></label>
+        <label class="port">Port<input id="go-mpt-port" type="number" value="9015" min="1" max="65535"></label>
+      </div>
+      <small id="connection-storage-warning" role="status" hidden>Browser storage is unavailable. Connection settings may not be saved after this page closes.</small>
     </section>
     <div id="status" role="status" aria-live="polite" hidden></div>
     <div class="page-heading"><div><div class="eyebrow">NA-PORTAL REST API</div><h1 id="page-title">API Explorer</h1><p id="page-description"></p></div><span id="entity-count" class="badge">0 discovered</span></div>
@@ -84,6 +113,19 @@
       <label>Query parameters (JSON object)<textarea id="api-query" rows="4" spellcheck="false">{}</textarea><small id="api-query-hint"></small></label>
       <label><span id="api-body-label">Request body (JSON)</span><textarea id="api-body" rows="10" spellcheck="false"></textarea></label>
       <button id="execute-api-operation">Run API request</button>
+    </section>
+
+    <section id="mpt-panel" class="card" hidden>
+      <form id="mpt-form">
+        <label id="mpt-operation-label" hidden>Operation<select id="mpt-operation"></select></label>
+        <p id="mpt-operation-summary" class="operation-summary" aria-live="polite"></p>
+        <div id="mpt-parameters"></div>
+        <label id="mpt-body-label" hidden><span>Request body (JSON)</span>
+          <textarea id="mpt-body" rows="10" spellcheck="false"></textarea>
+        </label>
+        <button id="load-mpt-example" type="button" class="secondary" hidden>Load example</button>
+        <button id="execute-mpt-operation" type="submit" disabled>Run request</button>
+      </form>
     </section>
 
     <section id="health-check-panel" class="card" hidden>
@@ -136,10 +178,13 @@
     </section>
     <section id="result-panel" class="card" hidden><h2>Operation result</h2><pre id="result"></pre></section>
     <details id="api-console" class="card">
-      <summary>Request details and curl commands</summary>
+      <summary>Request history and curl commands</summary>
       <div class="section-heading"><p>Actual backend requests and terminal-style output. Editing a curl command does not execute it.</p><button id="clear-console" class="secondary">Clear console</button></div>
       <p class="console-warning">Requests, commands, and responses may contain sensitive catalog values. Review them before sharing.</p>
-      <label>Terminal output<textarea id="terminal-output" class="terminal" rows="6" readonly spellcheck="false" placeholder="Run an operation to see its output here."></textarea></label>
+      <details id="terminal-output-panel">
+        <summary id="terminal-output-label">Terminal output</summary>
+        <textarea id="terminal-output" class="terminal" rows="24" aria-labelledby="terminal-output-label" readonly spellcheck="false" placeholder="Run an operation to see its output here."></textarea>
+      </details>
       <div id="api-calls"><p class="empty">No API calls yet.</p></div>
     </details>
   </main>

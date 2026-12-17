@@ -25,6 +25,7 @@ OPERATIONS_BY_ID = {
     "{} {}".format(operation["method"], operation["path"]): operation
     for operation in API_OPERATIONS
 }
+MPT_BULK_DOWNLOAD = "GET /na-portal-mpt-rest-interface/restful/naportal/mpt/bulks/{id}/{type}"
 
 
 class PortalError(Exception):
@@ -42,6 +43,14 @@ def records(value, key):
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         raise PortalError("Portal response must contain an object array named " + key + ".")
     return items
+
+
+def catalog_entity_id(value):
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,19}", value):
+        value = int(value)
+    if type(value) is not int or not 1 <= value <= 2**63 - 1:
+        raise ValueError("Select an entity with a valid ID. Refresh the entity list and try again.")
+    return value
 
 
 class Portal:
@@ -69,7 +78,7 @@ class Portal:
         self.opener = build_opener(ProxyHandler({}))
         self.trace = trace if trace is not None else []
 
-    def request(self, method, path, payload=None, *, allow_empty=False):
+    def request(self, method, path, payload=None, *, allow_empty=False, download=False):
         body = None if payload is None else json.dumps(payload).encode("utf-8")
         headers = {"Accept": "*/*"}
         if method != "GET" or body is not None:
@@ -107,6 +116,8 @@ class Portal:
             raise PortalError("Cannot reach portal: " + str(exc)) from exc
         finally:
             record["duration_ms"] = round((time.monotonic() - started) * 1000)
+        if download:
+            return self.file_response(raw, content_type)
         if not text.strip():
             if method == "GET" and not allow_empty:
                 raise PortalError("Portal returned an empty response.")
@@ -119,13 +130,17 @@ class Portal:
                     "application/json", "application/xml", "application/javascript",
                 ):
                     return text
-                return {
-                    "_download": {
-                        "content_type": content_type,
-                        "data": base64.b64encode(raw).decode("ascii"),
-                    }
-                }
+                return self.file_response(raw, content_type)
             return text
+
+    @staticmethod
+    def file_response(raw, content_type):
+        return {
+            "_download": {
+                "content_type": content_type,
+                "data": base64.b64encode(raw).decode("ascii"),
+            }
+        }
 
     def connectivity_check(self):
         try:
@@ -147,9 +162,17 @@ class Portal:
                 return entity
         raise ValueError("Entity not found. Refresh the entity list and select an entity.")
 
-    def entries(self, name):
-        entity = self.entity(name)
-        query = urlencode({"$filter": "idCatEntity eq " + str(entity["id"])})
+    def selected_entity_id(self, name, expected_id):
+        if not isinstance(name, str) or not name:
+            raise ValueError("Select an entity first.")
+        expected_id = catalog_entity_id(expected_id)
+        current_id = catalog_entity_id(self.entity(name)["id"])
+        if current_id != expected_id:
+            raise ValueError("The selected entity has changed. Refresh the entity list and select it again.")
+        return current_id
+
+    def entries(self, entity_id):
+        query = urlencode({"$filter": "idCatEntity eq " + str(entity_id)})
         return records(self.request("GET", "/netwin/nacatalogs?" + query), "nacatalogs")
 
 def dispatch(data, trace=None):
@@ -160,11 +183,9 @@ def dispatch(data, trace=None):
     if action in ("delete_entity", "delete_entries", "insert_entity", "insert_entries"):
         if data.get("confirm") is not True:
             raise ValueError("Confirm this operation before continuing.")
-    if action in ("entries", "delete_entity", "delete_entries", "insert_entries"):
-        if not isinstance(name, str) or not name:
-            raise ValueError("Select an entity first.")
     if action == "entities":
-        return {"entities": portal.entities()}
+        # Send IDs as text so the browser preserves integers beyond its safe range.
+        return {"entities": [{**entity, "id": str(entity["id"])} for entity in portal.entities()]}
     if action == "health_check":
         result = portal.request("GET", "/health", allow_empty=True)
         return {"message": "Backend health check passed.", "response": result}
@@ -176,7 +197,7 @@ def dispatch(data, trace=None):
             "response": {"reachable": reachable},
         }
     if action == "entries":
-        return {"entries": portal.entries(name)}
+        return {"entries": portal.entries(portal.selected_entity_id(name, data.get("entity_id")))}
     if action == "insert_entity":
         payload = object_value(data.get("payload"))
         if not payload:
@@ -184,15 +205,14 @@ def dispatch(data, trace=None):
         result = portal.request("POST", "/netwin/catalog-entities", payload)
         return {"message": "Entity definition inserted.", "response": result}
     if action == "delete_entity":
-        portal.entity(name)
+        portal.selected_entity_id(name, data.get("entity_id"))
         result = portal.request("DELETE", "/netwin/catalog-entities/" + quote(name, safe=""))
         return {"message": "Entity deleted.", "response": result}
     if action == "delete_entries":
-        entity = portal.entity(name)
-        result = portal.request("DELETE", "/netwin/na/catalog/" + quote(str(entity["id"]), safe=""))
+        entity_id = portal.selected_entity_id(name, data.get("entity_id"))
+        result = portal.request("DELETE", "/netwin/na/catalog/" + str(entity_id))
         return {"message": "All entries deleted from {}.".format(name), "response": result}
     if action == "insert_entries":
-        entity = portal.entity(name)
         payload = data.get("payload")
         if isinstance(payload, dict) and isinstance(payload.get("nacatalogs"), list):
             payload = payload["nacatalogs"]
@@ -200,11 +220,12 @@ def dispatch(data, trace=None):
             payload = [payload]
         if not isinstance(payload, list) or not payload or not all(isinstance(e, dict) and e for e in payload):
             raise ValueError("Provide an entry object or a non-empty array of entry objects.")
+        entity_id = portal.selected_entity_id(name, data.get("entity_id"))
         inserted = 0
         for entry in payload:
             entry = dict(entry)
             entry.pop("id", None)
-            entry["idCatEntity"] = entity["id"]
+            entry["idCatEntity"] = entity_id
             try:
                 portal.request("POST", "/netwin/nacatalogs", entry)
             except PortalError as exc:
@@ -254,6 +275,8 @@ def dispatch(data, trace=None):
         if operation.get("body", {}).get("required") and payload is None:
             raise ValueError("This operation requires a JSON request body.")
         options = {"allow_empty": True} if operation.get("allowEmptyResponse") else {}
+        if operation_id == MPT_BULK_DOWNLOAD:
+            options["download"] = True
         result = portal.request(method, path, payload, **options)
         return {
             "message": "{} {} completed.".format(method, operation["path"]),
